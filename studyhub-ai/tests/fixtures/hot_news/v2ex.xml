@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title>V2EX</title>
+  <item>
+    <title>Java 后端如何设计可靠异步任务</title>
+    <link>https://www.v2ex.com/t/1001?utm_source=rss</link>
+    <description><![CDATA[<p>分享 Java 异步任务、幂等与重试实践。</p>]]></description>
+    <pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate>
+  </item>
+  <item>
+    <title>Vue 3 响应式系统学习笔记</title>
+    <link>https://www.v2ex.com/t/1002</link>
+    <description>从依赖收集到调度更新。</description>
+    <pubDate>Mon, 30 Nov 2026 09:00:00 GMT</pubDate>
+  </item>
+</channel></rss>

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.AiChatMapper">
+
+    <select id="selectSessionsByUser" resultType="com.studyhub.domain.model.AiChatSession">
+        SELECT id, user_id, title, scope, created_at, updated_at
+        FROM ai_chat_session
+        WHERE user_id = #{userId}
+        ORDER BY updated_at DESC
+    </select>
+
+    <select id="selectSessionById" resultType="com.studyhub.domain.model.AiChatSession">
+        SELECT id, user_id, title, scope, created_at, updated_at
+        FROM ai_chat_session
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <insert id="insertSession">
+        INSERT INTO ai_chat_session (id, user_id, title, scope)
+        VALUES (#{id}, #{userId}, #{title}, #{scope})
+    </insert>
+
+    <update id="touchSession">
+        UPDATE ai_chat_session SET updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+    </update>
+
+    <delete id="deleteMessagesBySession">
+        DELETE FROM ai_chat_message WHERE session_id = #{sessionId}
+    </delete>
+
+    <delete id="deleteSession">
+        DELETE FROM ai_chat_session WHERE id = #{id} AND user_id = #{userId}
+    </delete>
+
+    <select id="selectMessagesBySession" resultType="com.studyhub.domain.model.AiChatMessage">
+        SELECT id, session_id, role, content, citations_json, feedback, model_name,
+               prompt_tokens, completion_tokens, total_tokens, usage_source, llm_latency_ms, created_at
+        FROM ai_chat_message
+        WHERE session_id = #{sessionId}
+        ORDER BY created_at ASC
+    </select>
+
+    <select id="selectMessageById" resultType="com.studyhub.domain.model.AiChatMessage">
+        SELECT id, session_id, role, content, citations_json, feedback, model_name,
+               prompt_tokens, completion_tokens, total_tokens, usage_source, llm_latency_ms, created_at
+        FROM ai_chat_message
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <insert id="insertMessage">
+        INSERT INTO ai_chat_message (
+            id, session_id, role, content, citations_json, feedback, model_name,
+            prompt_tokens, completion_tokens, total_tokens, usage_source, llm_latency_ms
+        ) VALUES (
+            #{id}, #{sessionId}, #{role}, #{content}, #{citationsJson}, #{feedback}, #{modelName},
+            #{promptTokens}, #{completionTokens}, #{totalTokens}, #{usageSource}, #{llmLatencyMs}
+        )
+    </insert>
+
+    <update id="updateMessageFeedback">
+        UPDATE ai_chat_message SET feedback = #{feedback} WHERE id = #{id}
+    </update>
+
+    <select id="countAgentLogs" resultType="long">
+        SELECT COUNT(1) FROM hot_news_agent_log
+    </select>
+
+    <select id="selectAgentLogs" resultType="com.studyhub.domain.model.HotNewsAgentLog">
+        SELECT id, triggered_by, started_at, duration_ms, fetched_raw, published_count, tokens_used,
+               model_name, prompt_tokens, completion_tokens, total_tokens, usage_source, llm_latency_ms,
+               status, message
+        FROM hot_news_agent_log
+        ORDER BY started_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectAgentPolicy" resultType="com.studyhub.domain.model.HotNewsAgentPolicy">
+        SELECT id, model_name, max_batch_items, auto_translate_zh, auto_circle_prompt,
+               blocked_keywords, updated_by, updated_at
+        FROM hot_news_agent_policy WHERE id = 1
+    </select>
+
+    <select id="selectAgentPolicyForUpdate" resultType="com.studyhub.domain.model.HotNewsAgentPolicy">
+        SELECT id, model_name, max_batch_items, auto_translate_zh, auto_circle_prompt,
+               blocked_keywords, updated_by, updated_at
+        FROM hot_news_agent_policy WHERE id = 1 FOR UPDATE
+    </select>
+
+    <update id="updateAgentPolicy">
+        UPDATE hot_news_agent_policy
+        SET model_name = #{modelName}, max_batch_items = #{maxBatchItems},
+            auto_translate_zh = #{autoTranslateZh}, auto_circle_prompt = #{autoCirclePrompt},
+            blocked_keywords = #{blockedKeywords}, updated_by = #{updatedBy}, updated_at = #{updatedAt}
+        WHERE id = #{id}
+    </update>
+
+    <insert id="insertAgentLog">
+        INSERT IGNORE INTO hot_news_agent_log (
+            id, triggered_by, started_at, duration_ms, fetched_raw, published_count, tokens_used,
+            model_name, prompt_tokens, completion_tokens, total_tokens, usage_source, llm_latency_ms,
+            status, message
+        ) VALUES (
+            #{id}, #{triggeredBy}, #{startedAt}, 0, 0, 0, #{tokensUsed},
+            #{modelName}, #{promptTokens}, #{completionTokens}, #{totalTokens}, #{usageSource}, #{llmLatencyMs},
+            #{status}, #{message}
+        )
+    </insert>
+
+    <update id="completeAgentLog">
+        UPDATE hot_news_agent_log
+        SET status = #{status}, duration_ms = #{durationMs}, fetched_raw = #{fetchedRaw},
+            published_count = #{publishedCount}, tokens_used = #{tokensUsed},
+            model_name = #{modelName}, prompt_tokens = #{promptTokens},
+            completion_tokens = #{completionTokens}, total_tokens = #{totalTokens},
+            usage_source = #{usageSource}, llm_latency_ms = #{llmLatencyMs}, message = #{message}
+        WHERE id = #{id} AND status = 3
+    </update>
+
+</mapper>

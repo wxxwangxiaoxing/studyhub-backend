@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.AiSummaryMapper">
+
+    <resultMap id="AiSummaryResultMap" type="com.studyhub.domain.model.AiSummary">
+        <id property="id" column="id"/>
+        <result property="targetType" column="target_type"/>
+        <result property="targetId" column="target_id"/>
+        <result property="sourceVersion" column="source_version"/>
+        <result property="summaryMd" column="summary_md"/>
+        <result property="status" column="status"/>
+        <result property="taskId" column="task_id"/>
+        <result property="modelName" column="model_name"/>
+        <result property="promptTokens" column="prompt_tokens"/>
+        <result property="completionTokens" column="completion_tokens"/>
+        <result property="totalTokens" column="total_tokens"/>
+        <result property="usageSource" column="usage_source"/>
+        <result property="latencyMs" column="latency_ms"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, target_type, target_id, source_version, summary_md, status, task_id,
+        model_name, prompt_tokens, completion_tokens, total_tokens, usage_source,
+        latency_ms, created_at, updated_at
+    </sql>
+
+    <insert id="insertIgnore" useGeneratedKeys="false">
+        INSERT IGNORE INTO ai_summary (
+            id, target_type, target_id, source_version, summary_md, status, task_id,
+            model_name, prompt_tokens, completion_tokens, total_tokens, usage_source, latency_ms
+        ) VALUES (
+            #{id}, #{targetType}, #{targetId}, #{sourceVersion}, #{summaryMd}, #{status}, #{taskId},
+            #{modelName}, #{promptTokens}, #{completionTokens}, #{totalTokens}, #{usageSource}, #{latencyMs}
+        )
+    </insert>
+
+    <update id="updateStaleResult">
+        UPDATE ai_summary
+        SET summary_md = #{summaryMd}, status = #{status}, task_id = #{taskId},
+            model_name = #{modelName}, prompt_tokens = #{promptTokens},
+            completion_tokens = #{completionTokens}, total_tokens = #{totalTokens},
+            usage_source = #{usageSource}, latency_ms = #{latencyMs}, updated_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id} AND status = 'STALE'
+    </update>
+
+    <select id="selectByTargetAndVersion" resultMap="AiSummaryResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM ai_summary
+        WHERE target_type = #{targetType} AND target_id = #{targetId} AND source_version = #{sourceVersion}
+        LIMIT 1
+    </select>
+
+    <select id="selectByTaskId" resultMap="AiSummaryResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM ai_summary
+        WHERE task_id = #{taskId}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectLatestSucceeded" resultMap="AiSummaryResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM ai_summary
+        WHERE target_type = #{targetType} AND target_id = #{targetId} AND status = 'SUCCEEDED'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+</mapper>

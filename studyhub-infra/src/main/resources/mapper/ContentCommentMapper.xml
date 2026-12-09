@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.ContentCommentMapper">
+
+    <sql id="BaseColumns">
+        id, target_type, target_id, parent_id, reply_to_user_id, author_id,
+        content, like_count, is_deleted, created_at
+    </sql>
+
+    <select id="selectByTarget" resultType="com.studyhub.domain.model.ContentComment">
+        SELECT <include refid="BaseColumns"/>
+        FROM content_comment
+        WHERE target_type = #{targetType}
+          AND target_id = #{targetId}
+          AND is_deleted = 0
+        ORDER BY created_at ASC
+    </select>
+
+    <select id="selectByTargets" resultType="com.studyhub.domain.model.ContentComment">
+        SELECT <include refid="BaseColumns"/>
+        FROM content_comment
+        WHERE target_type = #{targetType}
+          AND target_id IN
+          <foreach collection="targetIds" item="targetId" open="(" separator="," close=")">
+              #{targetId}
+          </foreach>
+          AND is_deleted = 0
+        ORDER BY created_at ASC, id ASC
+    </select>
+
+    <select id="selectById" resultType="com.studyhub.domain.model.ContentComment">
+        SELECT <include refid="BaseColumns"/>
+        FROM content_comment
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <insert id="insert">
+        INSERT INTO content_comment (
+            id, target_type, target_id, parent_id, reply_to_user_id,
+            author_id, content, like_count, is_deleted
+        ) VALUES (
+            #{id}, #{targetType}, #{targetId}, #{parentId}, #{replyToUserId},
+            #{authorId}, #{content}, #{likeCount}, #{isDeleted}
+        )
+    </insert>
+
+    <update id="softDelete">
+        UPDATE content_comment
+        SET is_deleted = 1
+        WHERE id = #{id}
+          AND is_deleted = 0
+    </update>
+
+    <update id="softDeleteByTarget">
+        UPDATE content_comment SET is_deleted = 1
+        WHERE target_type = #{targetType} AND target_id = #{targetId} AND is_deleted = 0
+    </update>
+
+</mapper>

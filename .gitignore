@@ -1,0 +1,51 @@
+# Maven & Java
+target/
+*.jar
+*.war
+.mvn/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node & Vue
+studyhub-web/node_modules/
+studyhub-web/dist/
+node_modules/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Runtime storage & secrets
+storage/uploads/*
+!storage/uploads/.gitkeep
+.env
+*.local
+
+# --- Backend + AI only repo scope ---
+# Frontend projects are kept out of this repository
+studyhub-web/
+admin-ui/
+shared/
+package.json
+package-lock.json
+
+# Local test/smoke artifacts and vector stores (never commit binary data)
+storage/smoke/
+studyhub-ai/storage/
+studyhub-ai/data/*.db
+*.db
+*.sqlite
+*.onnx
+.pytest_cache/
+__pycache__/
+*.pyc
+.cursor/
+*.tsbuildinfo
+
+# Internal review notes & agent-only instructions are not part of the shipped backend
+*REVIEW.md
+CODE_REVIEW_REPORT.md
+AGENTS.md
+docs/PRE_LAUNCH_SECURITY_AUDIT.md

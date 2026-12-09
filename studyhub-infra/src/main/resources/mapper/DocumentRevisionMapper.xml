@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.DocumentRevisionMapper">
+    <insert id="capture">
+        INSERT INTO document_revision (document_id, revision, editor_id, origin, title, summary, summary_source,
+                                       category, tags_json, content_md, status, saved_at)
+        SELECT id, version, #{editorId}, #{origin}, title, summary, summary_source,
+               category, tags_json, content_md, status, CURRENT_TIMESTAMP(6)
+        FROM study_document WHERE id = #{documentId}
+    </insert>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM document_revision WHERE document_id = #{documentId}
+    </select>
+
+    <select id="page" resultType="com.studyhub.domain.model.DocumentRevision">
+        SELECT document_id, revision, editor_id, origin, title, status, saved_at
+        FROM document_revision WHERE document_id = #{documentId}
+        ORDER BY revision DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="find" resultType="com.studyhub.domain.model.DocumentRevision">
+        SELECT document_id, revision, editor_id, origin, title, summary, summary_source, category,
+               tags_json, content_md, status, saved_at
+        FROM document_revision WHERE document_id = #{documentId} AND revision = #{revision}
+    </select>
+
+    <delete id="deleteByDocumentId">
+        DELETE FROM document_revision WHERE document_id = #{documentId}
+    </delete>
+</mapper>

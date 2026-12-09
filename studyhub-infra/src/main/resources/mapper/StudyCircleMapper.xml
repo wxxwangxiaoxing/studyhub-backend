@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.StudyCircleMapper">
+
+    <sql id="CircleColumns">
+        c.id, c.name, c.slug, c.category, c.join_policy, c.status, c.description,
+        c.avatar_url, c.owner_id, c.member_count, c.topic_count, c.recommended,
+        c.rules_json, c.created_at, c.updated_at
+    </sql>
+
+    <sql id="CircleFilter">
+        <if test="joinedUserId != null">
+            INNER JOIN circle_member cm ON cm.circle_id = c.id AND cm.user_id = #{joinedUserId}
+        </if>
+        <where>
+            c.status = 0
+            <if test="category != null and category != '' and category != 'ALL'">
+                AND c.category = #{category}
+            </if>
+            <if test="recommended != null">
+                AND c.recommended = #{recommended}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countCircles" resultType="long">
+        SELECT COUNT(1)
+        FROM study_circle c
+        <include refid="CircleFilter"/>
+    </select>
+
+    <select id="selectCircles" resultType="com.studyhub.domain.model.StudyCircle">
+        SELECT <include refid="CircleColumns"/>
+        FROM study_circle c
+        <include refid="CircleFilter"/>
+        ORDER BY c.recommended DESC, c.member_count DESC, c.created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectById" resultType="com.studyhub.domain.model.StudyCircle">
+        SELECT <include refid="CircleColumns"/>
+        FROM study_circle c
+        WHERE c.id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.studyhub.domain.model.StudyCircle">
+        SELECT <include refid="CircleColumns"/>
+        FROM study_circle c
+        WHERE c.id = #{id}
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectByIds" resultType="com.studyhub.domain.model.StudyCircle">
+        SELECT <include refid="CircleColumns"/>
+        FROM study_circle c
+        WHERE c.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <insert id="insertCircle">
+        INSERT INTO study_circle (
+            id, name, slug, category, join_policy, status, description,
+            avatar_url, owner_id, member_count, topic_count, recommended, rules_json
+        ) VALUES (
+            #{id}, #{name}, #{slug}, #{category}, #{joinPolicy}, #{status}, #{description},
+            #{avatarUrl}, #{ownerId}, #{memberCount}, #{topicCount}, #{recommended}, #{rulesJson}
+        )
+    </insert>
+
+    <update id="updateJoinPolicy">
+        UPDATE study_circle SET join_policy = #{joinPolicy} WHERE id = #{circleId}
+    </update>
+
+    <update id="adjustMemberCount">
+        UPDATE study_circle
+        SET member_count = GREATEST(0, CAST(member_count AS SIGNED) + #{delta})
+        WHERE id = #{circleId}
+    </update>
+
+    <update id="adjustTopicCount">
+        UPDATE study_circle
+        SET topic_count = GREATEST(0, CAST(topic_count AS SIGNED) + #{delta})
+        WHERE id = #{circleId}
+    </update>
+
+    <select id="countMember" resultType="int">
+        SELECT COUNT(1) FROM circle_member WHERE circle_id = #{circleId} AND user_id = #{userId}
+    </select>
+
+    <select id="selectJoinedCircleIds" resultType="string">
+        SELECT circle_id FROM circle_member
+        WHERE user_id = #{userId}
+          AND circle_id IN
+          <foreach collection="circleIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <insert id="insertMemberIgnore">
+        INSERT IGNORE INTO circle_member (circle_id, user_id, role)
+        VALUES (#{circleId}, #{userId}, #{role})
+    </insert>
+
+    <delete id="deleteMember">
+        DELETE FROM circle_member WHERE circle_id = #{circleId} AND user_id = #{userId}
+    </delete>
+
+    <select id="selectPendingRequest" resultType="com.studyhub.domain.model.CircleJoinRequest">
+        SELECT id, circle_id, applicant_id, reason, status, reviewer_id, review_note, reviewed_at, created_at
+        FROM circle_join_request
+        WHERE circle_id = #{circleId}
+          AND applicant_id = #{applicantId}
+          AND status = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectPendingCircleIds" resultType="string">
+        SELECT circle_id FROM circle_join_request
+        WHERE applicant_id = #{applicantId}
+          AND status = 0
+          AND circle_id IN
+          <foreach collection="circleIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <select id="selectJoinRequestById" resultType="com.studyhub.domain.model.CircleJoinRequest">
+        SELECT id, circle_id, applicant_id, reason, status, reviewer_id, review_note, reviewed_at, created_at
+        FROM circle_join_request
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="selectJoinRequestByIdForUpdate" resultType="com.studyhub.domain.model.CircleJoinRequest">
+        SELECT id, circle_id, applicant_id, reason, status, reviewer_id, review_note, reviewed_at, created_at
+        FROM circle_join_request
+        WHERE id = #{id}
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectJoinRequests" resultType="com.studyhub.domain.model.CircleJoinRequest">
+        SELECT id, circle_id, applicant_id, reason, status, reviewer_id, review_note, reviewed_at, created_at
+        FROM circle_join_request
+        WHERE circle_id = #{circleId}
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        ORDER BY created_at DESC
+    </select>
+
+    <insert id="insertJoinRequest">
+        INSERT INTO circle_join_request (id, circle_id, applicant_id, reason, status)
+        VALUES (#{id}, #{circleId}, #{applicantId}, #{reason}, #{status})
+    </insert>
+
+    <delete id="deletePendingJoinRequest">
+        DELETE FROM circle_join_request
+        WHERE circle_id = #{circleId}
+          AND applicant_id = #{applicantId}
+          AND status = 0
+    </delete>
+
+    <update id="updateJoinRequestStatus">
+        UPDATE circle_join_request
+        SET status = #{status},
+            reviewer_id = #{reviewerId},
+            review_note = #{reviewNote},
+            reviewed_at = #{reviewedAt}
+        WHERE id = #{id}
+          AND status = 0
+    </update>
+
+    <update id="updateAdminSettings">
+        UPDATE study_circle
+        SET owner_id = COALESCE(#{ownerId}, owner_id),
+            join_policy = COALESCE(#{joinPolicy}, join_policy),
+            status = COALESCE(#{status}, status),
+            recommended = COALESCE(#{recommended}, recommended),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{circleId}
+          AND owner_id = #{expectedOwnerId}
+          AND join_policy = #{expectedJoinPolicy}
+          AND status = #{expectedStatus}
+          AND recommended = #{expectedRecommended}
+    </update>
+
+    <update id="updateMemberRole">
+        UPDATE circle_member SET role = #{role} WHERE circle_id = #{circleId} AND user_id = #{userId}
+    </update>
+
+</mapper>

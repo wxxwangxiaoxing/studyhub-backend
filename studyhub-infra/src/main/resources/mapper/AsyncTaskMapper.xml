@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.AsyncTaskMapper">
+
+    <resultMap id="AsyncTaskResultMap" type="com.studyhub.domain.model.AsyncTask">
+        <id property="id" column="id"/>
+        <result property="type" column="type"/>
+        <result property="status" column="status"/>
+        <result property="progress" column="progress"/>
+        <result property="attempt" column="attempt"/>
+        <result property="maxAttempts" column="max_attempts"/>
+        <result property="nextAttemptAt" column="next_attempt_at"/>
+        <result property="startedAt" column="started_at"/>
+        <result property="finishedAt" column="finished_at"/>
+        <result property="errorCode" column="error_code"/>
+        <result property="errorMessage" column="error_message"/>
+        <result property="resultJson" column="result_json"/>
+        <result property="payloadJson" column="payload_json"/>
+        <result property="idempotencyKey" column="idempotency_key"/>
+        <result property="claimToken" column="claim_token"/>
+        <result property="leaseUntil" column="lease_until"/>
+        <result property="createdBy" column="created_by"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, type, status, progress, attempt, max_attempts, next_attempt_at,
+        started_at, finished_at, error_code, error_message, result_json, payload_json,
+        idempotency_key, claim_token, lease_until, created_by, created_at, updated_at
+    </sql>
+
+    <insert id="insertIgnore" useGeneratedKeys="false">
+        INSERT IGNORE INTO async_task (
+            id, type, status, progress, attempt, max_attempts,
+            payload_json, idempotency_key, created_by
+        ) VALUES (
+            #{id}, #{type}, #{status}, 0, 0, #{maxAttempts},
+            #{payloadJson}, #{idempotencyKey}, #{createdBy}
+        )
+    </insert>
+
+    <select id="selectById" resultMap="AsyncTaskResultMap">
+        SELECT <include refid="BaseColumns"/> FROM async_task WHERE id = #{id} LIMIT 1
+    </select>
+
+    <select id="selectByCreatorTypeAndIdempotencyKey" resultMap="AsyncTaskResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM async_task
+        WHERE created_by = #{createdBy} AND type = #{type} AND idempotency_key = #{idempotencyKey}
+        LIMIT 1
+    </select>
+
+    <select id="selectDueIds" resultType="string">
+        SELECT id FROM async_task
+        WHERE (status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at &lt;= CURRENT_TIMESTAMP(6)))
+           OR (status = 'RUNNING' AND lease_until &lt;= CURRENT_TIMESTAMP(6))
+        ORDER BY created_at, id
+        LIMIT #{limit}
+    </select>
+
+    <update id="claim">
+        UPDATE async_task
+        SET status = 'RUNNING',
+            attempt = attempt + 1,
+            started_at = CURRENT_TIMESTAMP(6),
+            claim_token = #{claimToken},
+            lease_until = TIMESTAMPADD(SECOND, #{leaseSeconds}, CURRENT_TIMESTAMP(6)),
+            updated_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id}
+          AND ((status = 'PENDING' AND (next_attempt_at IS NULL OR next_attempt_at &lt;= CURRENT_TIMESTAMP(6)))
+               OR (status = 'RUNNING' AND lease_until &lt;= CURRENT_TIMESTAMP(6)))
+    </update>
+
+    <select id="selectClaimed" resultMap="AsyncTaskResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM async_task
+        WHERE id = #{id} AND claim_token = #{claimToken} AND status = 'RUNNING'
+        LIMIT 1
+    </select>
+
+    <update id="updateProgress">
+        UPDATE async_task
+        SET progress = #{progress}, updated_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id} AND claim_token = #{claimToken} AND status = 'RUNNING'
+    </update>
+
+    <update id="succeed">
+        UPDATE async_task
+        SET status = 'SUCCEEDED', progress = 100, result_json = #{resultJson},
+            finished_at = CURRENT_TIMESTAMP(6), next_attempt_at = NULL,
+            error_code = NULL, error_message = NULL, claim_token = NULL, lease_until = NULL,
+            updated_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id} AND claim_token = #{claimToken} AND status = 'RUNNING'
+    </update>
+
+    <update id="fail">
+        UPDATE async_task
+        SET status = CASE WHEN attempt &gt;= max_attempts THEN 'DEAD' ELSE 'PENDING' END,
+            next_attempt_at = CASE WHEN attempt &gt;= max_attempts THEN NULL
+                ELSE TIMESTAMPADD(SECOND, #{retryDelaySeconds}, CURRENT_TIMESTAMP(6)) END,
+            finished_at = CASE WHEN attempt &gt;= max_attempts THEN CURRENT_TIMESTAMP(6) ELSE NULL END,
+            error_code = #{errorCode}, error_message = #{errorMessage},
+            claim_token = NULL, lease_until = NULL, updated_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id} AND claim_token = #{claimToken} AND status = 'RUNNING'
+    </update>
+
+    <select id="countByStatus" resultType="map">
+        SELECT status AS status, COUNT(1) AS task_count
+        FROM async_task
+        GROUP BY status
+    </select>
+
+</mapper>

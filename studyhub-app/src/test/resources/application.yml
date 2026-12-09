@@ -1,0 +1,39 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:studyhub;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: never
+
+studyhub:
+  cors:
+    allowed-origins: http://localhost:5173
+  jwt:
+    secret: test-only-jwt-secret-at-least-32-bytes-long
+    access-expiration-seconds: 900
+    refresh-expiration-seconds: 604800
+  ai:
+    enabled: false
+    base-url: http://localhost:8001
+    internal-token: test-only-internal-token
+    index-poll-ms: 3000
+  storage:
+    local-dir: ./target/test-uploads
+  upload:
+    session-ttl-seconds: 86400
+    cleanup-ms: 3600000

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.SysAnnouncementMapper">
+
+    <sql id="BaseColumns">
+        id, badge, content, link_text, link_url, is_active, updated_by, updated_at
+    </sql>
+
+    <select id="selectActive" resultType="com.studyhub.domain.model.SysAnnouncement">
+        SELECT <include refid="BaseColumns"/>
+        FROM sys_announcement
+        WHERE is_active = 1
+        ORDER BY updated_at DESC
+    </select>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(1) FROM sys_announcement
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (badge LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!' OR content LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+        </where>
+    </select>
+
+    <select id="selectAll" resultType="com.studyhub.domain.model.SysAnnouncement">
+        SELECT <include refid="BaseColumns"/>
+        FROM sys_announcement
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (badge LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!' OR content LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+        </where>
+        ORDER BY updated_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectById" resultType="com.studyhub.domain.model.SysAnnouncement">
+        SELECT <include refid="BaseColumns"/>
+        FROM sys_announcement
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="lockActive" resultType="com.studyhub.domain.model.SysAnnouncement">
+        SELECT <include refid="BaseColumns"/>
+        FROM sys_announcement
+        WHERE is_active = 1
+        ORDER BY id
+        FOR UPDATE
+    </select>
+
+    <update id="deactivateOthers">
+        UPDATE sys_announcement
+        SET is_active = 0, updated_by = #{updatedBy}, updated_at = #{updatedAt}
+        WHERE is_active = 1
+        <if test="excludeId != null">
+            AND id != #{excludeId}
+        </if>
+    </update>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO sys_announcement (badge, content, link_text, link_url, is_active, updated_by, updated_at)
+        VALUES (#{badge}, #{content}, #{linkText}, #{linkUrl}, #{isActive}, #{updatedBy}, #{updatedAt})
+    </insert>
+
+    <update id="update">
+        UPDATE sys_announcement
+        SET badge = #{badge},
+            content = #{content},
+            link_text = #{linkText},
+            link_url = #{linkUrl},
+            is_active = #{isActive},
+            updated_by = #{updatedBy},
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+    </update>
+
+</mapper>

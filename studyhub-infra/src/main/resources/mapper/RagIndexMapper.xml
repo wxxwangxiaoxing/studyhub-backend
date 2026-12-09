@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.RagIndexMapper">
+    <insert id="enqueue">
+        INSERT INTO rag_document_sync (document_id, revision, retry_count, status, next_attempt_at)
+        VALUES (#{id}, #{revision}, 0, 'PENDING', CURRENT_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE
+            retry_count = IF(VALUES(revision) &gt; revision, 0,
+                IF(status IN ('DEAD', 'SYNCED'), 0, retry_count)),
+            status = CASE
+                WHEN VALUES(revision) &gt; revision THEN 'PENDING'
+                WHEN status IN ('DEAD', 'SYNCED') THEN 'PENDING'
+                ELSE status END,
+            next_attempt_at = CASE
+                WHEN VALUES(revision) &gt; revision OR status IN ('DEAD', 'SYNCED') THEN CURRENT_TIMESTAMP(6)
+                WHEN status = 'PENDING' THEN CURRENT_TIMESTAMP(6)
+                ELSE next_attempt_at END,
+            claim_token = CASE WHEN VALUES(revision) &gt; revision THEN NULL ELSE claim_token END,
+            locked_until = CASE WHEN VALUES(revision) &gt; revision THEN NULL ELSE locked_until END,
+            last_error = CASE WHEN VALUES(revision) &gt; revision THEN NULL ELSE last_error END,
+            revision = GREATEST(revision, VALUES(revision))
+    </insert>
+
+    <insert id="enqueueDeletion">
+        INSERT INTO rag_document_sync (document_id, revision, retry_count, status, next_attempt_at)
+        VALUES (#{id}, #{revision}, 0, 'PENDING', CURRENT_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE
+            revision = GREATEST(revision, VALUES(revision)),
+            retry_count = 0,
+            status = 'PENDING',
+            next_attempt_at = CURRENT_TIMESTAMP(6),
+            claim_token = NULL,
+            locked_until = NULL,
+            last_error = NULL
+    </insert>
+
+    <sql id="TaskSnapshot">
+        SELECT s.document_id, s.revision, s.retry_count, d.id IS NOT NULL AS published,
+               d.title, d.category, d.content_md, s.claim_token
+        FROM rag_document_sync s
+        LEFT JOIN study_document d ON d.id = s.document_id AND d.status = 1 AND d.deleted_at IS NULL
+    </sql>
+
+    <select id="selectDueIds" resultType="string">
+        SELECT document_id FROM rag_document_sync
+        WHERE (status = 'PENDING' AND next_attempt_at &lt;= CURRENT_TIMESTAMP(6))
+           OR (status = 'RUNNING' AND locked_until &lt;= CURRENT_TIMESTAMP(6))
+        ORDER BY next_attempt_at, document_id
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectDueCandidates" resultType="com.studyhub.domain.port.RagIndexRepository$RagTask">
+        <include refid="TaskSnapshot"/>
+        WHERE (s.status = 'PENDING' AND s.next_attempt_at &lt;= CURRENT_TIMESTAMP(6))
+           OR (s.status = 'RUNNING' AND s.locked_until &lt;= CURRENT_TIMESTAMP(6))
+        ORDER BY s.next_attempt_at, s.document_id
+        LIMIT #{limit}
+    </select>
+
+    <update id="claim">
+        UPDATE rag_document_sync
+        SET status = 'RUNNING', claim_token = #{claimToken},
+            locked_until = TIMESTAMPADD(SECOND, #{leaseSeconds}, CURRENT_TIMESTAMP(6)),
+            next_attempt_at = NULL
+        WHERE document_id = #{id} AND revision = #{revision}
+          AND ((status = 'PENDING' AND next_attempt_at &lt;= CURRENT_TIMESTAMP(6))
+               OR (status = 'RUNNING' AND locked_until &lt;= CURRENT_TIMESTAMP(6)))
+    </update>
+
+    <select id="selectClaimed" resultType="com.studyhub.domain.port.RagIndexRepository$RagTask">
+        <include refid="TaskSnapshot"/>
+        WHERE s.document_id = #{id} AND s.claim_token = #{claimToken} AND s.status = 'RUNNING'
+        LIMIT 1
+    </select>
+
+    <select id="selectPending" resultType="com.studyhub.domain.port.RagIndexRepository$RagTask">
+        <include refid="TaskSnapshot"/>
+        WHERE s.document_id = #{id}
+          AND ((s.status = 'PENDING' AND s.next_attempt_at &lt;= CURRENT_TIMESTAMP(6))
+               OR (s.status = 'RUNNING' AND s.locked_until &lt;= CURRENT_TIMESTAMP(6)))
+        LIMIT 1
+    </select>
+
+    <update id="markSynced">
+        UPDATE rag_document_sync
+        SET status = 'SYNCED', next_attempt_at = NULL, retry_count = 0,
+            claim_token = NULL, locked_until = NULL, last_error = NULL
+        WHERE document_id = #{id} AND revision = #{revision}
+          AND claim_token = #{claimToken} AND status = 'RUNNING'
+    </update>
+
+    <update id="markDeleted">
+        DELETE FROM rag_document_sync
+        WHERE document_id = #{id} AND revision = #{revision}
+          AND claim_token = #{claimToken} AND status = 'RUNNING'
+    </update>
+
+    <update id="setDocumentIndexed">
+        UPDATE study_document SET ai_indexed = 1, updated_at = updated_at
+        WHERE id = #{id} AND status = 1 AND version = #{revision} AND deleted_at IS NULL
+    </update>
+
+    <update id="clearDocumentIndexed">
+        UPDATE study_document SET ai_indexed = 0, updated_at = updated_at WHERE id = #{id}
+    </update>
+
+    <update id="postpone">
+        UPDATE rag_document_sync
+        SET retry_count = retry_count + 1,
+            status = IF(retry_count + 1 &gt;= 10, 'DEAD', 'PENDING'),
+            next_attempt_at = IF(retry_count + 1 &gt;= 10, NULL,
+                TIMESTAMPADD(SECOND, #{delay}, CURRENT_TIMESTAMP(6))),
+            last_error = #{error}, claim_token = NULL, locked_until = NULL
+        WHERE document_id = #{id} AND revision = #{revision}
+          AND claim_token = #{claimToken} AND status = 'RUNNING'
+    </update>
+
+    <select id="countSynced" resultType="int">
+        SELECT COUNT(1) FROM rag_document_sync
+        WHERE document_id = #{id} AND revision = #{revision} AND status = 'SYNCED'
+    </select>
+
+    <select id="selectPublicRevisions" resultType="com.studyhub.domain.port.RagIndexRepository$SyncedRevision">
+        SELECT s.document_id, s.revision
+        FROM rag_document_sync s JOIN study_document d ON d.id = s.document_id
+        WHERE d.status = 1 AND d.deleted_at IS NULL AND s.status = 'SYNCED' AND s.document_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectKnownDocumentIds" resultType="string">
+        SELECT document_id FROM (
+            SELECT id AS document_id FROM study_document WHERE status = 1 AND deleted_at IS NULL AND id &gt; #{afterId}
+            UNION
+            SELECT document_id FROM rag_document_sync WHERE document_id &gt; #{afterId}
+        ) AS known_documents
+        ORDER BY document_id LIMIT #{limit}
+    </select>
+</mapper>

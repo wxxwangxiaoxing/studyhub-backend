@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.CircleTopicMapper">
+
+    <sql id="BaseColumns">
+        id, circle_id, author_id, kind, title, content_md, tags_json,
+        CASE WHEN EXISTS (
+            SELECT 1 FROM study_document d
+            WHERE d.id = circle_topic.related_doc_id AND d.status = 1 AND d.deleted_at IS NULL
+        ) THEN related_doc_id ELSE NULL END AS related_doc_id,
+        images_json, is_pinned, is_essence, like_count, reply_count, created_at, updated_at
+    </sql>
+
+    <sql id="TopicFilter">
+        <where>
+            <if test="circleId != null and circleId != ''">
+                AND circle_id = #{circleId}
+            </if>
+            <if test="kind != null">
+                AND kind = #{kind}
+            </if>
+            <if test="essenceOnly">
+                AND is_essence = 1
+            </if>
+        </where>
+    </sql>
+
+    <select id="countTopics" resultType="long">
+        SELECT COUNT(1)
+        FROM circle_topic
+        <include refid="TopicFilter"/>
+    </select>
+
+    <select id="selectTopics" resultType="com.studyhub.domain.model.CircleTopic">
+        SELECT <include refid="BaseColumns"/>
+        FROM circle_topic
+        <include refid="TopicFilter"/>
+        ORDER BY is_pinned DESC, created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectByCircle" resultType="com.studyhub.domain.model.CircleTopic">
+        SELECT <include refid="BaseColumns"/>
+        FROM circle_topic
+        WHERE circle_id = #{circleId}
+        ORDER BY created_at ASC, id ASC
+    </select>
+
+    <select id="selectById" resultType="com.studyhub.domain.model.CircleTopic">
+        SELECT <include refid="BaseColumns"/>
+        FROM circle_topic
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.studyhub.domain.model.CircleTopic">
+        SELECT circle_topic.*
+        FROM circle_topic WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <insert id="insert">
+        INSERT INTO circle_topic (
+            id, circle_id, author_id, kind, title, content_md, tags_json,
+            related_doc_id, images_json, is_pinned, is_essence, like_count, reply_count
+        ) VALUES (
+            #{id}, #{circleId}, #{authorId}, #{kind}, #{title}, #{contentMd}, #{tagsJson},
+            #{relatedDocId}, #{imagesJson}, #{isPinned}, #{isEssence}, #{likeCount}, #{replyCount}
+        )
+    </insert>
+
+    <update id="updateModeration">
+        UPDATE circle_topic
+        SET is_pinned = #{isPinned},
+            is_essence = #{isEssence},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM circle_topic WHERE id = #{id}
+    </delete>
+
+    <update id="clearRelatedDocId">
+        UPDATE circle_topic SET related_doc_id = NULL WHERE related_doc_id = #{docId}
+    </update>
+
+    <update id="adjustReplyCount">
+        UPDATE circle_topic
+        SET reply_count = GREATEST(0, CAST(reply_count AS SIGNED) + #{delta})
+        WHERE id = #{id}
+    </update>
+
+</mapper>

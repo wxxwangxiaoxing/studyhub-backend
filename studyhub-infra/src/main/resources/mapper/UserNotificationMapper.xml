@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.UserNotificationMapper">
+
+    <sql id="BaseColumns">
+        id, recipient_id, actor_id, category, event_type, title,
+        content_preview, target_route, is_read, dedup_key, created_at
+    </sql>
+
+    <insert id="insertIgnore">
+        INSERT IGNORE INTO user_notification (
+            id, recipient_id, actor_id, category, event_type,
+            title, content_preview, target_route, is_read, dedup_key
+        ) VALUES (
+            #{id}, #{recipientId}, #{actorId}, #{category}, #{eventType},
+            #{title}, #{contentPreview}, #{targetRoute}, #{isRead}, #{dedupKey}
+        )
+    </insert>
+
+    <select id="countByRecipient" resultType="long">
+        SELECT COUNT(1)
+        FROM user_notification
+        WHERE recipient_id = #{recipientId}
+        <if test="category != null">
+            AND category = #{category}
+        </if>
+        <if test="unreadOnly">
+            AND is_read = 0
+        </if>
+    </select>
+
+    <select id="selectPageByRecipient" resultType="com.studyhub.domain.model.UserNotification">
+        SELECT <include refid="BaseColumns"/>
+        FROM user_notification
+        WHERE recipient_id = #{recipientId}
+        <if test="category != null">
+            AND category = #{category}
+        </if>
+        <if test="unreadOnly">
+            AND is_read = 0
+        </if>
+        ORDER BY created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countUnreadTotal" resultType="long">
+        SELECT COUNT(1)
+        FROM user_notification
+        WHERE recipient_id = #{recipientId}
+          AND is_read = 0
+    </select>
+
+    <select id="countUnreadGroupByCategory" resultType="map">
+        SELECT category AS category, COUNT(1) AS cnt
+        FROM user_notification
+        WHERE recipient_id = #{recipientId}
+          AND is_read = 0
+        GROUP BY category
+    </select>
+
+    <update id="markRead">
+        UPDATE user_notification
+        SET is_read = 1
+        WHERE id = #{id}
+          AND recipient_id = #{recipientId}
+          AND is_read = 0
+    </update>
+
+    <update id="markAllRead">
+        UPDATE user_notification
+        SET is_read = 1
+        WHERE recipient_id = #{recipientId}
+          AND is_read = 0
+        <if test="category != null">
+            AND category = #{category}
+        </if>
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM user_notification
+        WHERE id = #{id}
+          AND recipient_id = #{recipientId}
+    </delete>
+
+</mapper>

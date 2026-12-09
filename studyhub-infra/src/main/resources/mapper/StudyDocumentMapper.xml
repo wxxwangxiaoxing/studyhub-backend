@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.StudyDocumentMapper">
+
+    <sql id="BaseColumns">
+        id, author_id, title, summary, summary_source, content_md, category, tags_json,
+        status, version, ai_indexed, view_count, like_count, comment_count,
+        created_at, updated_at, deleted_at, deleted_by, deleted_status, purge_at
+    </sql>
+
+    <sql id="ListColumns">
+        id, author_id, title, summary, summary_source, '' AS content_md, category, tags_json,
+        status, version, ai_indexed, view_count, like_count, comment_count,
+        created_at, updated_at
+    </sql>
+
+    <sql id="FilterWhere">
+        <where>
+            deleted_at IS NULL
+            <if test="status != null">
+                AND status = #{status}
+            </if>
+            <if test="authorId != null">
+                AND author_id = #{authorId}
+            </if>
+            <if test="category != null and category != '' and category != 'ALL'">
+                AND category = #{category}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                    OR summary LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                    OR content_md LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                    OR JSON_SEARCH(tags_json, 'one', CONCAT('%', #{keyword}, '%'), '!') IS NOT NULL
+                    OR EXISTS (
+                        SELECT 1 FROM doc_attachment a WHERE a.doc_id = study_document.id
+                        AND a.file_name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                    )
+                    <if test="semanticMatches.size() > 0">
+                        OR EXISTS (
+                            SELECT 1 FROM rag_document_sync s
+                            WHERE s.document_id = study_document.id AND s.next_attempt_at IS NULL
+                            AND (s.document_id, s.revision) IN
+                            <foreach collection="semanticMatches" item="hit" open="(" separator="," close=")">
+                                (#{hit.documentId}, #{hit.revision})
+                            </foreach>
+                        )
+                    </if>
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="countDocuments" resultType="long">
+        SELECT COUNT(1)
+        FROM study_document
+        <include refid="FilterWhere"/>
+    </select>
+
+    <select id="selectDocuments" resultType="com.studyhub.domain.model.StudyDocument">
+        SELECT <include refid="ListColumns"/>
+        FROM study_document
+        <include refid="FilterWhere"/>
+        ORDER BY
+        <choose>
+            <when test="sortColumn == 'relevance'">
+                CASE
+                    WHEN title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!' THEN 0
+                    WHEN summary LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!' THEN 1
+                    ELSE 2
+                END,
+                <if test="semanticMatches.size() > 0">
+                    CASE WHEN id IN
+                        <foreach collection="semanticMatches" item="hit" open="(" separator="," close=")">#{hit.documentId}</foreach>
+                        THEN FIELD(id,
+                        <foreach collection="semanticMatches" item="hit" separator=",">#{hit.documentId}</foreach>)
+                        ELSE 101
+                    END,
+                </if>
+                updated_at
+            </when>
+            <when test="sortColumn == 'view_count'">view_count</when>
+            <when test="sortColumn == 'like_count'">like_count</when>
+            <when test="sortColumn == 'created_at'">created_at</when>
+            <otherwise>updated_at</otherwise>
+        </choose>
+        <choose>
+            <when test="asc">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+        , id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectById" resultType="com.studyhub.domain.model.StudyDocument">
+        SELECT <include refid="BaseColumns"/>
+        FROM study_document
+        WHERE id = #{id} AND deleted_at IS NULL
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.studyhub.domain.model.StudyDocument">
+        SELECT <include refid="BaseColumns"/>
+        FROM study_document
+        WHERE id = #{id} AND deleted_at IS NULL
+        FOR UPDATE
+    </select>
+
+    <select id="selectIncludingTrashedForUpdate" resultType="com.studyhub.domain.model.StudyDocument">
+        SELECT <include refid="BaseColumns"/>
+        FROM study_document
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <insert id="insert">
+        INSERT INTO study_document (
+            id, author_id, title, summary, summary_source, content_md, category, tags_json,
+            status, version, ai_indexed, view_count, like_count, comment_count
+        ) VALUES (
+            #{id}, #{authorId}, #{title}, #{summary}, #{summarySource}, #{contentMd}, #{category}, #{tagsJson},
+            #{status}, 1, #{aiIndexed}, #{viewCount}, #{likeCount}, #{commentCount}
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE study_document
+        SET title = #{title},
+            summary = #{summary},
+            summary_source = #{summarySource},
+            content_md = #{contentMd},
+            category = #{category},
+            tags_json = #{tagsJson},
+            status = #{status},
+            version = version + 1,
+            ai_indexed = #{aiIndexed}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateAiSummaryIfCurrent">
+        UPDATE study_document
+        SET summary = #{summary}, summary_source = 'AI', updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND version = #{expectedVersion} AND status = 1 AND deleted_at IS NULL
+          AND summary_source &lt;&gt; 'MANUAL'
+    </update>
+
+    <update id="updateStatus">
+        UPDATE study_document SET status = #{status}, version = version + 1 WHERE id = #{id}
+    </update>
+
+    <update id="updateStatusIfCurrent">
+        UPDATE study_document
+        SET status = #{status}, version = version + 1, ai_indexed = 0, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND status = #{expectedStatus}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM study_document WHERE id = #{id}
+    </delete>
+
+    <update id="incrementViewCount">
+        UPDATE study_document
+        SET view_count = view_count + 1
+        WHERE id = #{id}
+    </update>
+
+    <update id="adjustCommentCount">
+        UPDATE study_document
+        SET comment_count = GREATEST(0, CAST(comment_count AS SIGNED) + #{delta})
+        WHERE id = #{id}
+    </update>
+
+    <update id="adjustLikeCount">
+        UPDATE study_document
+        SET like_count = GREATEST(0, CAST(like_count AS SIGNED) + #{delta})
+        WHERE id = #{id}
+    </update>
+
+</mapper>

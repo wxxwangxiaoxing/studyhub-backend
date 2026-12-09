@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.SysAuditLogMapper">
+
+    <insert id="insert">
+        INSERT INTO sys_audit_log (id, operator_id, action_type, target, detail, client_ip, created_at)
+        VALUES (#{id}, #{operatorId}, #{actionType}, #{target}, #{detail}, #{clientIp}, #{createdAt})
+    </insert>
+
+    <sql id="FilterWhere">
+        <where>
+            <if test="actionType != null and actionType != ''">
+                AND action_type = #{actionType}
+            </if>
+            <if test="operatorId != null">
+                AND operator_id = #{operatorId}
+            </if>
+            <if test="from != null">
+                AND created_at &gt;= #{from}
+            </if>
+            <if test="to != null">
+                AND created_at &lt;= #{to}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countLogs" resultType="long">
+        SELECT COUNT(1) FROM sys_audit_log <include refid="FilterWhere"/>
+    </select>
+
+    <select id="selectLogs" resultType="com.studyhub.domain.model.SysAuditLog">
+        SELECT id, operator_id, action_type, target, detail, client_ip, created_at
+        FROM sys_audit_log
+        <include refid="FilterWhere"/>
+        ORDER BY created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+</mapper>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.SysLoginLogMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO sys_login_log (
+            user_id, username, login_type, status, fail_reason, client_ip, user_agent, login_at
+        ) VALUES (
+            #{userId}, #{username}, #{loginType}, #{status}, #{failReason}, #{clientIp}, #{userAgent}, #{loginAt}
+        )
+    </insert>
+
+    <select id="countByUserId" resultType="long">
+        SELECT COUNT(1) FROM sys_login_log WHERE user_id = #{userId}
+    </select>
+
+    <select id="selectPageByUserId" resultType="com.studyhub.domain.model.SysLoginLog">
+        SELECT id, user_id, username, login_type, status, fail_reason, client_ip, user_agent, login_at
+        FROM sys_login_log
+        WHERE user_id = #{userId}
+        ORDER BY login_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+</mapper>

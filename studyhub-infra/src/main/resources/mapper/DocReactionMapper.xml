@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.DocReactionMapper">
+
+    <select id="countReaction" resultType="int">
+        SELECT COUNT(1)
+        FROM doc_reaction
+        WHERE doc_id = #{docId}
+          AND user_id = #{userId}
+          AND reaction_type = #{reactionType}
+    </select>
+
+    <select id="selectReactedDocIds" resultType="string">
+        SELECT doc_id
+        FROM doc_reaction
+        WHERE user_id = #{userId}
+          AND reaction_type = #{reactionType}
+          AND doc_id IN
+          <foreach collection="docIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </select>
+
+    <insert id="insertIgnore">
+        INSERT IGNORE INTO doc_reaction (doc_id, user_id, reaction_type)
+        VALUES (#{docId}, #{userId}, #{reactionType})
+    </insert>
+
+    <delete id="deleteReaction">
+        DELETE FROM doc_reaction
+        WHERE doc_id = #{docId}
+          AND user_id = #{userId}
+          AND reaction_type = #{reactionType}
+    </delete>
+
+    <delete id="deleteByDocId">
+        DELETE FROM doc_reaction WHERE doc_id = #{docId}
+    </delete>
+
+</mapper>

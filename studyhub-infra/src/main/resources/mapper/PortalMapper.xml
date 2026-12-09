@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.PortalMapper">
+
+    <sql id="ToolColumns">
+        id, owner_id, name, category, tag, description, url, enabled, sort_order, created_at
+    </sql>
+
+    <sql id="NewsColumns">
+        id, source_key, source_label, title, ai_summary, tag, heat_text, url, url_hash,
+        is_pinned, is_blocked, batch_id, published_at
+    </sql>
+
+    <select id="selectVisibleTools" resultType="com.studyhub.domain.model.PortalAiTool">
+        SELECT <include refid="ToolColumns"/>
+        FROM portal_ai_tool
+        WHERE enabled = 1
+          AND (
+              owner_id IS NULL
+              <if test="userId != null">
+                  OR owner_id = #{userId}
+              </if>
+          )
+          <if test="category != null">
+              AND category = #{category}
+          </if>
+          <if test="keyword != null and keyword != ''">
+              AND (
+                  name LIKE CONCAT('%', #{keyword}, '%')
+                  OR tag LIKE CONCAT('%', #{keyword}, '%')
+                  OR description LIKE CONCAT('%', #{keyword}, '%')
+              )
+          </if>
+        ORDER BY sort_order ASC, created_at ASC
+    </select>
+
+    <select id="selectToolById" resultType="com.studyhub.domain.model.PortalAiTool">
+        SELECT <include refid="ToolColumns"/> FROM portal_ai_tool WHERE id = #{id} LIMIT 1
+    </select>
+
+    <insert id="insertCustomTool">
+        INSERT INTO portal_ai_tool (id, owner_id, name, category, tag, description, url, enabled, sort_order)
+        VALUES (#{id}, #{ownerId}, #{name}, #{category}, #{tag}, #{description}, #{url}, #{enabled}, #{sortOrder})
+    </insert>
+
+    <delete id="deleteCustomTool">
+        DELETE FROM portal_ai_tool WHERE id = #{id} AND owner_id = #{ownerId}
+    </delete>
+
+    <select id="selectPinnedToolIds" resultType="string">
+        SELECT tool_id FROM user_pinned_tool WHERE user_id = #{userId} ORDER BY pinned_at ASC
+    </select>
+
+    <insert id="insertPinnedToolIgnore">
+        INSERT IGNORE INTO user_pinned_tool (user_id, tool_id) VALUES (#{userId}, #{toolId})
+    </insert>
+
+    <delete id="deletePinnedTool">
+        DELETE FROM user_pinned_tool WHERE user_id = #{userId} AND tool_id = #{toolId}
+    </delete>
+
+    <select id="selectActiveHotNews" resultType="com.studyhub.domain.model.HotNewsItem">
+        SELECT <include refid="NewsColumns"/>
+        FROM hot_news_item
+        WHERE is_blocked = 0
+          <if test="sourceKey != null and sourceKey != '' and sourceKey != 'ALL'">
+              AND source_key = #{sourceKey}
+          </if>
+        ORDER BY is_pinned DESC, published_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectHotNewsById" resultType="com.studyhub.domain.model.HotNewsItem">
+        SELECT <include refid="NewsColumns"/> FROM hot_news_item WHERE id = #{id} LIMIT 1
+    </select>
+
+    <update id="updateHotNewsModeration">
+        UPDATE hot_news_item SET is_pinned = #{isPinned}, is_blocked = #{isBlocked} WHERE id = #{id}
+    </update>
+
+    <select id="selectHotNewsSources" resultType="com.studyhub.domain.model.HotNewsSource">
+        SELECT s.id, s.name, s.source_key, s.source_type, s.source_url, s.max_items,
+               s.enabled, s.interval_minutes, s.last_sync_at, s.last_status, s.last_error,
+               (SELECT COUNT(1) FROM hot_news_item n WHERE n.source_key = s.source_key) AS fetched_count
+        FROM hot_news_source s ORDER BY s.id ASC
+    </select>
+
+    <select id="selectHotNewsSourceByKey" resultType="com.studyhub.domain.model.HotNewsSource">
+        SELECT s.id, s.name, s.source_key, s.source_type, s.source_url, s.max_items,
+               s.enabled, s.interval_minutes, s.last_sync_at, s.last_status, s.last_error,
+               (SELECT COUNT(1) FROM hot_news_item n WHERE n.source_key = s.source_key) AS fetched_count
+        FROM hot_news_source s WHERE s.source_key = #{sourceKey} LIMIT 1
+    </select>
+
+    <select id="countOfficialTools" resultType="long">
+        SELECT COUNT(1) FROM portal_ai_tool
+        WHERE owner_id IS NULL
+        <if test="keyword != null and keyword != ''">
+            AND (name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!' OR tag LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+        </if>
+    </select>
+
+    <select id="selectOfficialTools" resultType="com.studyhub.domain.model.PortalAiTool">
+        SELECT <include refid="ToolColumns"/> FROM portal_ai_tool
+        WHERE owner_id IS NULL
+        <if test="keyword != null and keyword != ''">
+            AND (name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!' OR tag LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+        </if>
+        ORDER BY sort_order ASC, created_at ASC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="updateOfficialTool">
+        UPDATE portal_ai_tool
+        SET name = COALESCE(#{name}, name),
+            url = COALESCE(#{url}, url),
+            category = COALESCE(#{category}, category),
+            tag = COALESCE(#{tag}, tag),
+            enabled = COALESCE(#{enabled}, enabled),
+            sort_order = COALESCE(#{sortOrder}, sort_order)
+        WHERE id = #{id} AND owner_id IS NULL
+          AND name = #{expectedName} AND url = #{expectedUrl} AND category = #{expectedCategory}
+          AND tag = #{expectedTag} AND enabled = #{expectedEnabled} AND sort_order = #{expectedSortOrder}
+    </update>
+
+    <select id="countHotNews" resultType="long">
+        SELECT COUNT(1) FROM hot_news_item
+        <if test="blocked != null">WHERE is_blocked = #{blocked}</if>
+    </select>
+
+    <select id="selectHotNews" resultType="com.studyhub.domain.model.HotNewsItem">
+        SELECT <include refid="NewsColumns"/> FROM hot_news_item
+        <if test="blocked != null">WHERE is_blocked = #{blocked}</if>
+        ORDER BY is_pinned DESC, published_at DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="updateHotNewsModerationIfCurrent">
+        UPDATE hot_news_item SET is_pinned = #{isPinned}, is_blocked = #{isBlocked}
+        WHERE id = #{id} AND is_pinned = #{expectedPinned} AND is_blocked = #{expectedBlocked}
+    </update>
+
+    <update id="updateHotNewsSourceIfCurrent">
+        UPDATE hot_news_source SET enabled = #{enabled}, interval_minutes = #{intervalMinutes}
+        WHERE source_key = #{sourceKey} AND enabled = #{expectedEnabled}
+          AND interval_minutes = #{expectedIntervalMinutes}
+    </update>
+
+    <select id="selectHotNewsForAgent" resultType="com.studyhub.domain.model.HotNewsItem">
+        SELECT <include refid="NewsColumns"/> FROM hot_news_item
+        ORDER BY published_at DESC LIMIT #{limit}
+    </select>
+
+    <update id="blockHotNewsIfCurrent">
+        UPDATE hot_news_item SET is_blocked = 1 WHERE id = #{id} AND is_blocked = #{expectedBlocked}
+    </update>
+
+    <insert id="upsertHotNews">
+        INSERT INTO hot_news_item (
+            id, source_key, source_label, title, ai_summary, tag, heat_text, url,
+            is_pinned, is_blocked, batch_id, published_at
+        ) VALUES (
+            #{id}, #{sourceKey}, #{sourceLabel}, #{title}, #{aiSummary}, #{tag}, #{heatText}, #{url},
+            0, 0, #{batchId}, #{publishedAt}
+        )
+        ON DUPLICATE KEY UPDATE
+            title = VALUES(title), ai_summary = VALUES(ai_summary), tag = VALUES(tag),
+            heat_text = VALUES(heat_text), published_at = VALUES(published_at), batch_id = VALUES(batch_id)
+    </insert>
+
+    <update id="updateHotNewsSourceStatus">
+        UPDATE hot_news_source
+        SET last_sync_at = #{syncedAt}, last_status = #{status}, last_error = #{lastError}
+        WHERE source_key = #{sourceKey}
+    </update>
+
+</mapper>

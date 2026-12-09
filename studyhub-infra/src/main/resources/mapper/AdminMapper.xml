@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.AdminMapper">
+
+    <select id="selectDashboardCounts" resultType="map">
+        SELECT
+            (SELECT COUNT(1) FROM sys_user) AS totalUsers,
+            (SELECT COUNT(1) FROM study_document WHERE deleted_at IS NULL) AS totalDocuments,
+            (SELECT COUNT(1) FROM study_document WHERE status = 1 AND deleted_at IS NULL) AS publishedDocuments,
+            (SELECT COUNT(1) FROM content_report WHERE status = 0) AS pendingReports,
+            (SELECT COUNT(1) FROM study_circle WHERE status = 0) AS activeCircles,
+            (SELECT COUNT(1) FROM rag_document_sync WHERE status = 'PENDING') AS pendingRagTasks,
+            (SELECT COUNT(1) FROM rag_document_sync WHERE status = 'DEAD') AS deadRagTasks
+    </select>
+
+    <sql id="AdminUserFilter">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (u.username LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                     OR u.display_name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                     OR u.email LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+            <if test="roleCode != null and roleCode != ''">
+                AND EXISTS (SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+                            WHERE ur.user_id = u.id AND r.role_code = #{roleCode})
+            </if>
+            <if test="status != null">
+                AND u.status = #{status}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countAdminUsers" resultType="long">
+        SELECT COUNT(1) FROM sys_user u <include refid="AdminUserFilter"/>
+    </select>
+
+    <select id="selectAdminUsers" resultType="com.studyhub.domain.model.SysUser">
+        SELECT u.* FROM sys_user u <include refid="AdminUserFilter"/> ORDER BY u.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectUserDocCounts" resultType="map">
+        SELECT author_id AS userId, COUNT(1) AS docCount FROM study_document
+        WHERE deleted_at IS NULL AND author_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY author_id
+    </select>
+
+    <select id="selectUserTopicCounts" resultType="map">
+        SELECT author_id AS userId, COUNT(1) AS topicCount FROM circle_topic
+        WHERE author_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY author_id
+    </select>
+
+    <select id="selectRoleCodesByUserIds" resultType="map">
+        SELECT ur.user_id AS userId, r.role_code AS roleCode
+        FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+        WHERE ur.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY ur.user_id, r.id
+    </select>
+
+    <select id="selectAttachmentCounts" resultType="map">
+        SELECT doc_id AS docId, COUNT(1) AS attachmentCount,
+               SUM(CASE WHEN ext IN ('zip', 'rar', '7z', 'tar', 'gz', 'tgz') THEN 1 ELSE 0 END) AS archiveCount
+        FROM doc_attachment
+        WHERE doc_id IN
+        <foreach collection="docIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY doc_id
+    </select>
+
+    <sql id="AdminCircleFilter">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (c.name LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                     OR c.description LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+            <if test="category != null and category != '' and category != 'ALL'">
+                AND c.category = #{category}
+            </if>
+            <if test="status != null">
+                AND c.status = #{status}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countAdminCircles" resultType="long">
+        SELECT COUNT(1) FROM study_circle c <include refid="AdminCircleFilter"/>
+    </select>
+
+    <select id="selectAdminCircles" resultType="com.studyhub.domain.model.StudyCircle">
+        SELECT c.* FROM study_circle c <include refid="AdminCircleFilter"/>
+        ORDER BY c.recommended DESC, c.member_count DESC, c.created_at DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectPendingJoinRequests" resultType="com.studyhub.domain.model.CircleJoinRequest">
+        SELECT id, circle_id, applicant_id, reason, status, reviewer_id, review_note, reviewed_at, created_at
+        FROM circle_join_request
+        WHERE status = 0 AND circle_id IN
+        <foreach collection="circleIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY created_at DESC
+    </select>
+
+</mapper>

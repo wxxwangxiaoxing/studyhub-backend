@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.DocumentTrashMapper">
+    <sql id="Recoverable">
+        deleted_at IS NOT NULL AND purge_at &gt; UTC_TIMESTAMP(6)
+        <if test="authorId != null">AND author_id = #{authorId}</if>
+    </sql>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM study_document WHERE <include refid="Recoverable"/>
+    </select>
+
+    <select id="page" resultType="com.studyhub.domain.model.StudyDocument">
+        SELECT id, author_id, title, status, deleted_at, deleted_by, deleted_status, purge_at
+        FROM study_document WHERE <include refid="Recoverable"/>
+        ORDER BY deleted_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="moveToTrash">
+        UPDATE study_document
+        SET deleted_at = UTC_TIMESTAMP(6), deleted_by = #{operatorId}, deleted_status = status,
+            purge_at = TIMESTAMPADD(DAY, #{retentionDays}, UTC_TIMESTAMP(6)), version = version + 1,
+            ai_indexed = 0, updated_at = updated_at
+        WHERE id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <update id="restore">
+        UPDATE study_document
+        SET status = #{status}, deleted_at = NULL, deleted_by = NULL, deleted_status = NULL,
+            purge_at = NULL, version = version + 1, ai_indexed = 0, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND deleted_at IS NOT NULL AND purge_at &gt; UTC_TIMESTAMP(6)
+    </update>
+
+    <update id="requestPurge">
+        UPDATE study_document SET purge_at = LEAST(purge_at, UTC_TIMESTAMP(6)), updated_at = updated_at
+        WHERE id = #{id} AND deleted_at IS NOT NULL
+    </update>
+
+    <select id="isPurgeDue" resultType="boolean">
+        SELECT CASE WHEN COUNT(*) = 1 THEN TRUE ELSE FALSE END
+        FROM study_document WHERE id = #{id} AND deleted_at IS NOT NULL AND purge_at &lt;= UTC_TIMESTAMP(6)
+    </select>
+
+    <select id="findPurgeDue" resultType="string">
+        SELECT id FROM study_document WHERE purge_at &lt;= UTC_TIMESTAMP(6) AND deleted_at IS NOT NULL
+        ORDER BY purge_at, id LIMIT #{limit}
+    </select>
+
+    <delete id="deleteComments">
+        DELETE FROM content_comment WHERE target_type = 0 AND target_id = #{id}
+    </delete>
+
+    <delete id="deleteReadLater">
+        DELETE FROM user_read_later WHERE item_kind = 0 AND is_external = 0 AND ref_id = #{id}
+    </delete>
+
+    <delete id="deleteSummaries">
+        DELETE FROM ai_summary WHERE target_type = 'DOCUMENT' AND target_id = #{id}
+    </delete>
+
+    <insert id="enqueueObjects">
+        INSERT IGNORE INTO document_trash_object_cleanup (object_key, next_attempt_at) VALUES
+        <foreach collection="keys" item="key" separator=",">(#{key}, UTC_TIMESTAMP(6))</foreach>
+    </insert>
+
+    <select id="dueObjects" resultType="com.studyhub.domain.port.DocumentTrashRepository$PendingObject">
+        SELECT pending.object_key, pending.attempts FROM document_trash_object_cleanup pending
+        WHERE pending.next_attempt_at &lt;= UTC_TIMESTAMP(6)
+          AND NOT EXISTS (SELECT 1 FROM doc_attachment attachment WHERE attachment.object_key = pending.object_key)
+        ORDER BY pending.next_attempt_at, pending.object_key LIMIT #{limit}
+    </select>
+
+    <delete id="acknowledgeObject">
+        DELETE FROM document_trash_object_cleanup WHERE object_key = #{key}
+    </delete>
+
+    <update id="retryObject">
+        UPDATE document_trash_object_cleanup
+        SET attempts = LEAST(attempts + 1, 32), next_attempt_at = TIMESTAMPADD(SECOND, #{delaySeconds}, UTC_TIMESTAMP(6))
+        WHERE object_key = #{object.objectKey} AND attempts = #{object.attempts}
+          AND next_attempt_at &lt;= UTC_TIMESTAMP(6)
+    </update>
+</mapper>

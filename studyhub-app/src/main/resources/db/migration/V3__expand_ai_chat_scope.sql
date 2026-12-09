@@ -1,0 +1,1 @@
+ALTER TABLE ai_chat_session ALTER COLUMN scope SET DEFAULT 'ALL';

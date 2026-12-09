@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.UploadMapper">
+
+    <resultMap id="UploadSessionResult" type="com.studyhub.domain.model.UploadSession">
+        <id property="uploadId" column="upload_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="documentId" column="document_id"/>
+        <result property="fileName" column="file_name"/>
+        <result property="fileExt" column="file_ext"/>
+        <result property="sizeBytes" column="size_bytes"/>
+        <result property="sha256" column="sha256"/>
+        <result property="mimeType" column="mime_type"/>
+        <result property="description" column="description"/>
+        <result property="chunkSizeBytes" column="chunk_size_bytes"/>
+        <result property="totalChunks" column="total_chunks"/>
+        <result property="status" column="status"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+        <result property="expiresAt" column="expires_at"/>
+        <result property="completedAttachmentId" column="completed_attachment_id"/>
+        <result property="idempotencyKey" column="idempotency_key"/>
+        <result property="version" column="version"/>
+    </resultMap>
+
+    <resultMap id="UploadChunkResult" type="com.studyhub.domain.model.UploadChunk">
+        <id property="uploadId" column="upload_id"/>
+        <id property="chunkIndex" column="chunk_index"/>
+        <result property="sizeBytes" column="size_bytes"/>
+        <result property="sha256" column="sha256"/>
+        <result property="objectKey" column="object_key"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="UploadSessionColumns">
+        upload_id, user_id, document_id, file_name, file_ext, size_bytes, sha256, mime_type,
+        description, chunk_size_bytes, total_chunks, status, created_at, updated_at, expires_at,
+        completed_attachment_id, idempotency_key, version
+    </sql>
+
+    <select id="selectOwned" resultMap="UploadSessionResult">
+        SELECT <include refid="UploadSessionColumns"/>
+        FROM upload_session
+        WHERE upload_id = #{uploadId} AND user_id = #{userId}
+        LIMIT 1
+    </select>
+
+    <select id="selectForUpdate" resultMap="UploadSessionResult">
+        SELECT <include refid="UploadSessionColumns"/>
+        FROM upload_session
+        WHERE upload_id = #{uploadId} AND (user_id = #{userId} OR #{administrator} = 1)
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectByIdempotency" resultMap="UploadSessionResult">
+        SELECT <include refid="UploadSessionColumns"/>
+        FROM upload_session
+        WHERE user_id = #{userId} AND idempotency_key = #{idempotencyKey}
+        LIMIT 1
+    </select>
+
+    <insert id="insertIgnore" useGeneratedKeys="false">
+        INSERT IGNORE INTO upload_session (
+            upload_id, user_id, document_id, file_name, file_ext, size_bytes, sha256, mime_type,
+            description, chunk_size_bytes, total_chunks, status, created_at, updated_at, expires_at,
+            completed_attachment_id, idempotency_key, version
+        ) VALUES (
+            #{uploadId}, #{userId}, #{documentId}, #{fileName}, #{fileExt}, #{sizeBytes}, #{sha256}, #{mimeType},
+            #{description}, #{chunkSizeBytes}, #{totalChunks}, #{status}, #{createdAt}, #{updatedAt}, #{expiresAt},
+            #{completedAttachmentId}, #{idempotencyKey}, #{version}
+        )
+    </insert>
+
+    <select id="selectChunks" resultMap="UploadChunkResult">
+        SELECT uc.upload_id, uc.chunk_index, uc.size_bytes, uc.sha256, uc.object_key, uc.created_at, uc.updated_at
+        FROM upload_chunk uc
+        INNER JOIN upload_session us ON us.upload_id = uc.upload_id
+        WHERE uc.upload_id = #{uploadId} AND us.user_id = #{userId} AND us.document_id = #{documentId}
+        ORDER BY uc.chunk_index ASC
+    </select>
+
+    <select id="selectChunk" resultMap="UploadChunkResult">
+        SELECT uc.upload_id, uc.chunk_index, uc.size_bytes, uc.sha256, uc.object_key, uc.created_at, uc.updated_at
+        FROM upload_chunk uc
+        INNER JOIN upload_session us ON us.upload_id = uc.upload_id
+        WHERE uc.upload_id = #{uploadId} AND uc.chunk_index = #{chunkIndex}
+          AND us.user_id = #{userId} AND us.document_id = #{documentId}
+        LIMIT 1
+    </select>
+
+    <insert id="upsertChunk" useGeneratedKeys="false">
+        INSERT INTO upload_chunk (upload_id, chunk_index, size_bytes, sha256, object_key, created_at, updated_at)
+        SELECT #{chunk.uploadId}, #{chunk.chunkIndex}, #{chunk.sizeBytes}, #{chunk.sha256}, #{chunk.objectKey},
+               CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6)
+        FROM upload_session
+        WHERE upload_id = #{chunk.uploadId} AND user_id = #{userId} AND document_id = #{documentId}
+          AND status IN ('INITIATED', 'UPLOADING')
+        ON DUPLICATE KEY UPDATE
+            size_bytes = VALUES(size_bytes),
+            sha256 = VALUES(sha256),
+            object_key = VALUES(object_key),
+            updated_at = CURRENT_TIMESTAMP(6)
+    </insert>
+
+    <update id="updateStatus">
+        UPDATE upload_session
+        SET status = #{status}, updated_at = CURRENT_TIMESTAMP(6), version = version + 1
+        WHERE upload_id = #{uploadId} AND user_id = #{userId} AND document_id = #{documentId}
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="markCompleted">
+        UPDATE upload_session
+        SET status = 'COMPLETED', completed_attachment_id = #{attachmentId},
+            updated_at = CURRENT_TIMESTAMP(6), version = version + 1
+        WHERE upload_id = #{uploadId} AND user_id = #{userId} AND document_id = #{documentId}
+          AND version = #{expectedVersion} AND status IN ('INITIATED', 'UPLOADING')
+    </update>
+
+    <delete id="deleteChunks">
+        DELETE FROM upload_chunk
+        WHERE upload_id IN (
+            SELECT upload_id FROM upload_session
+            WHERE upload_id = #{uploadId} AND user_id = #{userId} AND document_id = #{documentId}
+        )
+    </delete>
+
+    <select id="selectExpired" resultMap="UploadSessionResult">
+        SELECT <include refid="UploadSessionColumns"/>
+        FROM upload_session
+        WHERE status IN ('INITIATED', 'UPLOADING') AND expires_at &lt;= #{now}
+        ORDER BY expires_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectTerminal" resultMap="UploadSessionResult">
+        SELECT <include refid="UploadSessionColumns"/>
+        FROM upload_session
+        WHERE status IN ('COMPLETED', 'CANCELLED', 'EXPIRED') AND updated_at &lt;= #{cutoff}
+        ORDER BY updated_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="touchTerminalCleanupAttempt">
+        UPDATE upload_session SET updated_at = #{attemptedAt}
+        WHERE upload_id = #{uploadId} AND status IN ('COMPLETED', 'CANCELLED', 'EXPIRED')
+    </update>
+
+    <update id="expire">
+        UPDATE upload_session
+        SET status = 'EXPIRED', updated_at = CURRENT_TIMESTAMP(6), version = version + 1
+        WHERE upload_id = #{uploadId} AND status IN ('INITIATED', 'UPLOADING') AND expires_at &lt;= #{now}
+    </update>
+
+    <select id="selectAllUploadIds" resultType="java.lang.String">
+        SELECT upload_id FROM upload_session
+    </select>
+
+    <delete id="deleteOrphanChunks">
+        DELETE FROM upload_chunk
+        WHERE upload_id NOT IN (SELECT upload_id FROM upload_session)
+    </delete>
+
+</mapper>

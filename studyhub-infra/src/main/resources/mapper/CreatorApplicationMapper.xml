@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.CreatorApplicationMapper">
+
+    <resultMap id="CreatorApplicationResultMap" type="com.studyhub.domain.model.CreatorApplication">
+        <id property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="specialty" column="specialty"/>
+        <result property="sampleDocUrl" column="sample_doc_url"/>
+        <result property="reason" column="reason"/>
+        <result property="status" column="status"
+                typeHandler="com.studyhub.infra.mapper.CreatorApplicationStatusTypeHandler"/>
+        <result property="reviewerId" column="reviewer_id"/>
+        <result property="reviewNote" column="review_note"/>
+        <result property="reviewedAt" column="reviewed_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, user_id, specialty, sample_doc_url, reason, status,
+        reviewer_id, review_note, reviewed_at, created_at, updated_at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO creator_application (user_id, specialty, sample_doc_url, reason, status)
+        VALUES (#{userId}, #{specialty}, #{sampleDocUrl}, #{reason},
+                #{status,typeHandler=com.studyhub.infra.mapper.CreatorApplicationStatusTypeHandler})
+    </insert>
+
+    <select id="selectById" resultMap="CreatorApplicationResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM creator_application
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="selectByIdForUpdate" resultMap="CreatorApplicationResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM creator_application
+        WHERE id = #{id}
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectLatestByUserId" resultMap="CreatorApplicationResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM creator_application
+        WHERE user_id = #{userId}
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectPendingByUserId" resultMap="CreatorApplicationResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM creator_application
+        WHERE user_id = #{userId}
+          AND status = #{status,typeHandler=com.studyhub.infra.mapper.CreatorApplicationStatusTypeHandler}
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectAll" resultMap="CreatorApplicationResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM creator_application
+        <where>
+            <if test="status != null">
+                status = #{status,typeHandler=com.studyhub.infra.mapper.CreatorApplicationStatusTypeHandler}
+            </if>
+        </where>
+        ORDER BY status ASC, id DESC
+    </select>
+
+    <update id="updateReview">
+        UPDATE creator_application
+        SET status = #{status,typeHandler=com.studyhub.infra.mapper.CreatorApplicationStatusTypeHandler},
+            reviewer_id = #{reviewerId},
+            review_note = #{reviewNote},
+            reviewed_at = #{reviewedAt},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+          AND status = 0
+    </update>
+
+    <select id="countPublishedDocsByUser" resultType="int">
+        SELECT COUNT(1)
+        FROM study_document
+        WHERE author_id = #{userId}
+          AND status = 1
+          AND deleted_at IS NULL
+    </select>
+
+    <select id="sumPublishedDocLikesByUser" resultType="int">
+        SELECT COALESCE(SUM(like_count), 0)
+        FROM study_document
+        WHERE author_id = #{userId}
+          AND status = 1
+          AND deleted_at IS NULL
+    </select>
+
+</mapper>

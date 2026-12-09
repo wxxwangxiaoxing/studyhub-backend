@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.studyhub.infra.mapper.DocAttachmentMapper">
+
+    <sql id="BaseColumns">
+        id, doc_id, object_key, file_name, ext, mime_type, size_bytes,
+        sha256, kind, description, download_count, requires_auth, created_at
+    </sql>
+
+    <select id="selectById" resultType="com.studyhub.domain.model.DocAttachment">
+        SELECT <include refid="BaseColumns"/>
+        FROM doc_attachment
+        WHERE id = #{id}
+        LIMIT 1
+    </select>
+
+    <select id="selectByDocIdAndSha256" resultType="com.studyhub.domain.model.DocAttachment">
+        SELECT <include refid="BaseColumns"/>
+        FROM doc_attachment
+        WHERE doc_id = #{docId} AND sha256 = #{sha256} AND ext = #{ext}
+        ORDER BY created_at ASC, id ASC
+        LIMIT 1
+    </select>
+
+    <select id="selectByDocId" resultType="com.studyhub.domain.model.DocAttachment">
+        SELECT <include refid="BaseColumns"/>
+        FROM doc_attachment
+        WHERE doc_id = #{docId}
+        ORDER BY created_at ASC
+    </select>
+
+    <insert id="insert">
+        INSERT INTO doc_attachment (
+            id, doc_id, object_key, file_name, ext, mime_type, size_bytes,
+            sha256, kind, description, download_count, requires_auth
+        ) VALUES (
+            #{id}, #{docId}, #{objectKey}, #{fileName}, #{ext}, #{mimeType}, #{sizeBytes},
+            #{sha256}, #{kind}, #{description}, #{downloadCount}, #{requiresAuth}
+        )
+    </insert>
+
+    <insert id="insertIgnore" useGeneratedKeys="false">
+        INSERT IGNORE INTO doc_attachment (
+            id, doc_id, object_key, file_name, ext, mime_type, size_bytes,
+            sha256, kind, description, download_count, requires_auth
+        ) VALUES (
+            #{id}, #{docId}, #{objectKey}, #{fileName}, #{ext}, #{mimeType}, #{sizeBytes},
+            #{sha256}, #{kind}, #{description}, #{downloadCount}, #{requiresAuth}
+        )
+    </insert>
+
+    <update id="incrementDownloadCount">
+        UPDATE doc_attachment
+        SET download_count = download_count + 1
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM doc_attachment WHERE id = #{id}
+    </delete>
+
+    <delete id="deleteByDocId">
+        DELETE FROM doc_attachment WHERE doc_id = #{docId}
+    </delete>
+
+</mapper>
